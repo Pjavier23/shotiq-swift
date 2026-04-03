@@ -1,164 +1,136 @@
-import SwiftUI
 import ARKit
 import SceneKit
+import UIKit
 
-// MARK: - ARView representable that renders the skeleton overlay
-
-struct ARBodyTrackingView: UIViewRepresentable {
-    @ObservedObject var tracker: ARBodyTracker
-
-    func makeUIView(context: Context) -> ARSCNView {
-        let scnView = ARSCNView()
-        scnView.session = tracker.session
-        scnView.automaticallyUpdatesLighting = true
-        scnView.scene = SCNScene()
-        scnView.backgroundColor = .black
-
-        // Skeleton root node
-        let skeletonNode = SCNNode()
-        skeletonNode.name = "skeleton"
-        scnView.scene.rootNode.addChildNode(skeletonNode)
-
-        context.coordinator.scnView = scnView
-        return scnView
-    }
-
-    func updateUIView(_ uiView: ARSCNView, context: Context) {
-        context.coordinator.updateSkeleton(
-            joints: tracker.jointTransforms,
-            bodyTransform: tracker.bodyAnchorTransform
-        )
-    }
-
-    func makeCoordinator() -> SkeletonCoordinator {
-        SkeletonCoordinator()
-    }
+// Joint name strings (Apple's actual ARBodyTracking joint names)
+struct JointNames {
+    static let root = "root"
+    static let hips = "hips_joint"
+    static let spine1 = "spine_1_joint"
+    static let spine2 = "spine_2_joint"
+    static let spine3 = "spine_3_joint"
+    static let spine4 = "spine_4_joint"
+    static let spine5 = "spine_5_joint"
+    static let spine6 = "spine_6_joint"
+    static let spine7 = "spine_7_joint"
+    static let neck = "neck_1_joint"
+    static let head = "head_joint"
+    static let leftShoulder = "left_shoulder_1_joint"
+    static let leftUpperArm = "left_arm_joint"
+    static let leftForearm = "left_forearm_joint"
+    static let leftHand = "left_hand_joint"
+    static let rightShoulder = "right_shoulder_1_joint"
+    static let rightUpperArm = "right_arm_joint"
+    static let rightForearm = "right_forearm_joint"
+    static let rightHand = "right_hand_joint"
+    static let leftHip = "left_upLeg_joint"
+    static let leftKnee = "left_leg_joint"
+    static let leftFoot = "left_foot_joint"
+    static let rightHip = "right_upLeg_joint"
+    static let rightKnee = "right_leg_joint"
+    static let rightFoot = "right_foot_joint"
+    
+    static let boneConnections: [(String, String)] = [
+        (root, spine1), (spine1, spine2), (spine2, spine3),
+        (spine3, spine4), (spine4, spine5), (spine5, spine6),
+        (spine6, spine7), (spine7, neck), (neck, head),
+        (spine7, leftShoulder), (leftShoulder, leftUpperArm),
+        (leftUpperArm, leftForearm), (leftForearm, leftHand),
+        (spine7, rightShoulder), (rightShoulder, rightUpperArm),
+        (rightUpperArm, rightForearm), (rightForearm, rightHand),
+        (root, leftHip), (leftHip, leftKnee), (leftKnee, leftFoot),
+        (root, rightHip), (rightHip, rightKnee), (rightKnee, rightFoot),
+    ]
 }
 
-// MARK: - Skeleton Coordinator
-
-class SkeletonCoordinator {
-    weak var scnView: ARSCNView?
+class SkeletonRenderer {
     private var jointNodes: [String: SCNNode] = [:]
     private var boneNodes: [String: SCNNode] = [:]
-
-    // Bone connections: (parent joint, child joint)
-    static let boneConnections: [(ARSkeleton.JointName, ARSkeleton.JointName)] = [
-        // Spine
-        (.root, .spine1),
-        (.spine1, .spine2),
-        (.spine2, .spine3),
-        (.spine3, .spine4),
-        (.spine4, .spine5),
-        (.spine5, .spine6),
-        (.spine6, .spine7),
-        // Head/Neck
-        (.spine7, .neck1),
-        (.neck1, .head),
-        // Left arm
-        (.spine7, .leftShoulder1),
-        (.leftShoulder1, .leftArm),
-        (.leftArm, .leftForearm),
-        (.leftForearm, .leftHand),
-        // Right arm
-        (.spine7, .rightShoulder1),
-        (.rightShoulder1, .rightArm),
-        (.rightArm, .rightForearm),
-        (.rightForearm, .rightHand),
-        // Left leg
-        (.root, .leftUpLeg),
-        (.leftUpLeg, .leftLeg),
-        (.leftLeg, .leftFoot),
-        (.leftFoot, .leftToeBase),
-        // Right leg
-        (.root, .rightUpLeg),
-        (.rightUpLeg, .rightLeg),
-        (.rightLeg, .rightFoot),
-        (.rightFoot, .rightToeBase),
-    ]
-
-    func updateSkeleton(joints: JointTransforms, bodyTransform: simd_float4x4) {
-        guard let rootNode = scnView?.scene.rootNode.childNode(withName: "skeleton", recursively: false) else { return }
-
-        // Update/create joint nodes
-        for (jointName, localTransform) in joints {
-            let worldTransform = bodyTransform * localTransform
-            let key = jointName.rawValue
-
-            if let node = jointNodes[key] {
-                node.simdTransform = worldTransform
-            } else {
-                let node = makeJointNode()
-                node.simdTransform = worldTransform
-                rootNode.addChildNode(node)
-                jointNodes[key] = node
+    private let rootNode: SCNNode
+    private let jointColor = UIColor(red: 1.0, green: 0.45, blue: 0.09, alpha: 1.0) // #f97316
+    private let boneColor = UIColor.white.withAlphaComponent(0.7)
+    
+    init(rootNode: SCNNode) {
+        self.rootNode = rootNode
+    }
+    
+    func update(with bodyAnchor: ARBodyAnchor, in scene: SCNScene, camera: ARCamera) {
+        let skeleton = bodyAnchor.skeleton
+        let jointNames = ARSkeletonDefinition.defaultBody3D.jointNames
+        
+        var positions: [String: simd_float3] = [:]
+        
+        for jointName in jointNames {
+            guard let jn = ARSkeleton.JointName(rawValue: jointName),
+                  let transform = skeleton.modelTransform(for: jn) else { continue }
+            
+            // Convert to world space
+            let worldTransform = bodyAnchor.transform * transform
+            let worldPos = simd_float3(worldTransform.columns.3.x,
+                                       worldTransform.columns.3.y,
+                                       worldTransform.columns.3.z)
+            positions[jointName] = worldPos
+            
+            // Project to screen
+            let screenPos = projectToScreen(worldPos, camera: camera)
+            
+            // Update or create joint node
+            if jointNodes[jointName] == nil {
+                let sphere = SCNSphere(radius: 0.008)
+                sphere.firstMaterial?.diffuse.contents = jointColor
+                sphere.firstMaterial?.emission.contents = jointColor
+                let node = SCNNode(geometry: sphere)
+                scene.rootNode.addChildNode(node)
+                jointNodes[jointName] = node
+            }
+            jointNodes[jointName]?.position = SCNVector3(worldPos.x, worldPos.y, worldPos.z)
+        }
+        
+        // Draw bones
+        for (a, b) in JointNames.boneConnections {
+            guard let posA = positions[a], let posB = positions[b] else { continue }
+            let key = "\(a)-\(b)"
+            
+            let midpoint = (posA + posB) / 2
+            let diff = posB - posA
+            let length = simd_length(diff)
+            
+            if boneNodes[key] == nil {
+                let cylinder = SCNCylinder(radius: 0.004, height: CGFloat(length))
+                cylinder.firstMaterial?.diffuse.contents = boneColor
+                let node = SCNNode(geometry: cylinder)
+                scene.rootNode.addChildNode(node)
+                boneNodes[key] = node
+            }
+            
+            if let node = boneNodes[key] {
+                node.position = SCNVector3(midpoint.x, midpoint.y, midpoint.z)
+                (node.geometry as? SCNCylinder)?.height = CGFloat(length)
+                
+                // Orient cylinder between joints
+                let up = simd_float3(0, 1, 0)
+                let dir = simd_normalize(diff)
+                let axis = simd_cross(up, dir)
+                let angle = acos(simd_dot(up, dir))
+                if simd_length(axis) > 0.001 {
+                    node.rotation = SCNVector4(axis.x, axis.y, axis.z, angle)
+                }
             }
         }
-
-        // Draw bones
-        for (parentJoint, childJoint) in Self.boneConnections {
-            guard
-                let parentTransform = joints[parentJoint],
-                let childTransform = joints[childJoint]
-            else { continue }
-
-            let parentWorld = bodyTransform * parentTransform
-            let childWorld = bodyTransform * childTransform
-
-            let pPos = simd_float3(parentWorld.columns.3.x,
-                                   parentWorld.columns.3.y,
-                                   parentWorld.columns.3.z)
-            let cPos = simd_float3(childWorld.columns.3.x,
-                                   childWorld.columns.3.y,
-                                   childWorld.columns.3.z)
-
-            let boneKey = "\(parentJoint.rawValue)_\(childJoint.rawValue)"
-            updateBone(key: boneKey, from: pPos, to: cPos, in: rootNode)
-        }
     }
-
-    private func makeJointNode() -> SCNNode {
-        let sphere = SCNSphere(radius: 0.02)
-        sphere.firstMaterial?.diffuse.contents = UIColor(red: 249/255, green: 115/255, blue: 22/255, alpha: 1) // #f97316
-        sphere.firstMaterial?.emission.contents = UIColor(red: 249/255, green: 115/255, blue: 22/255, alpha: 0.5)
-        let node = SCNNode(geometry: sphere)
-        return node
+    
+    private func projectToScreen(_ worldPos: simd_float3, camera: ARCamera) -> CGPoint {
+        let projected = camera.projectPoint(worldPos, orientation: .portrait, viewportSize: UIScreen.main.bounds.size)
+        return projected
     }
-
-    private func updateBone(key: String, from start: simd_float3, to end: simd_float3, in parent: SCNNode) {
-        let length = simd_length(end - start)
-        guard length > 0.001 else { return }
-
-        let midpoint = (start + end) / 2
-
-        if let node = boneNodes[key] {
-            node.position = SCNVector3(midpoint.x, midpoint.y, midpoint.z)
-
-            let cylinder = node.geometry as? SCNCylinder
-            cylinder?.height = CGFloat(length)
-
-            node.look(at: SCNVector3(end.x, end.y, end.z),
-                      up: parent.worldUp,
-                      localFront: SCNNode.localFront)
-            node.eulerAngles.x += .pi / 2
-        } else {
-            let cylinder = SCNCylinder(radius: 0.008, height: CGFloat(length))
-            cylinder.firstMaterial?.diffuse.contents = UIColor.white.withAlphaComponent(0.7)
-            cylinder.firstMaterial?.emission.contents = UIColor.white.withAlphaComponent(0.3)
-
-            let node = SCNNode(geometry: cylinder)
-            node.position = SCNVector3(midpoint.x, midpoint.y, midpoint.z)
-            node.look(at: SCNVector3(end.x, end.y, end.z),
-                      up: parent.worldUp,
-                      localFront: SCNNode.localFront)
-            node.eulerAngles.x += .pi / 2
-            parent.addChildNode(node)
-            boneNodes[key] = node
-        }
+    
+    func clear() {
+        jointNodes.values.forEach { $0.removeFromParentNode() }
+        boneNodes.values.forEach { $0.removeFromParentNode() }
+        jointNodes.removeAll()
+        boneNodes.removeAll()
     }
 }
 
-// MARK: - SCNNode extension for localFront
-extension SCNNode {
-    static var localFront: SCNVector3 { SCNVector3(0, 1, 0) }
-}
+func +(lhs: simd_float3, rhs: simd_float3) -> simd_float3 { lhs &+ rhs }
+func /(lhs: simd_float3, rhs: Float) -> simd_float3 { lhs / rhs }

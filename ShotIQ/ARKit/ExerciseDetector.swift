@@ -44,9 +44,9 @@ class ExerciseDetector: ObservableObject {
     // Track hip (root) height relative to shoulders
     private func detectPushUp(joints: JointTransforms) {
         guard
-            let hipTransform = joints[.root],
-            let leftShoulderTransform = joints[.leftArm],
-            let rightShoulderTransform = joints[.rightArm]
+            let hipTransform = joints[ARSkeleton.JointName(rawValue: JointNames.root)!],
+            let leftShoulderTransform = joints[ARSkeleton.JointName(rawValue: JointNames.leftUpperArm)!],
+            let rightShoulderTransform = joints[ARSkeleton.JointName(rawValue: JointNames.rightUpperArm)!]
         else { return }
 
         let hipY = hipTransform.columns.3.y
@@ -77,10 +77,10 @@ class ExerciseDetector: ObservableObject {
     // Wrists spread wide = open, together = closed
     private func detectJumpingJack(joints: JointTransforms) {
         guard
-            let leftWristTransform = joints[.leftHand],
-            let rightWristTransform = joints[.rightHand],
-            let leftShoulderTransform = joints[.leftArm],
-            let rightShoulderTransform = joints[.rightArm]
+            let leftWristTransform = joints[ARSkeleton.JointName(rawValue: JointNames.leftHand)!],
+            let rightWristTransform = joints[ARSkeleton.JointName(rawValue: JointNames.rightHand)!],
+            let leftShoulderTransform = joints[ARSkeleton.JointName(rawValue: JointNames.leftUpperArm)!],
+            let rightShoulderTransform = joints[ARSkeleton.JointName(rawValue: JointNames.rightUpperArm)!]
         else { return }
 
         let leftWristX  = leftWristTransform.columns.3.x
@@ -114,7 +114,7 @@ class ExerciseDetector: ObservableObject {
         guard
             let leftKneeTransform = joints[.leftLeg],
             let rightKneeTransform = joints[.rightLeg],
-            let hipTransform = joints[.root]
+            let hipTransform = joints[ARSkeleton.JointName(rawValue: JointNames.root)!]
         else { return }
 
         let hipY = hipTransform.columns.3.y

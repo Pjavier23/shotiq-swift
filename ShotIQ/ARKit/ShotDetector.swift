@@ -45,15 +45,15 @@ class ShotDetector: ObservableObject {
     // MARK: - Update from joints
 
     func update(joints: JointTransforms) {
-        let wristJoint: ARSkeleton.JointName = shootingHand == .right ? .rightHand : .leftHand
-        let elbowJoint: ARSkeleton.JointName = shootingHand == .right ? .rightForearm : .leftForearm
-        let shoulderJoint: ARSkeleton.JointName = shootingHand == .right ? .rightArm : .leftArm
+        let wristJoint: ARSkeleton.JointName = shootingHand == .right ? ARSkeleton.JointName(rawValue: JointNames.rightHand)! : ARSkeleton.JointName(rawValue: JointNames.leftHand)!
+        let elbowJoint: ARSkeleton.JointName = shootingHand == .right ? ARSkeleton.JointName(rawValue: JointNames.rightForearm)! : ARSkeleton.JointName(rawValue: JointNames.leftForearm)!
+        let shoulderJoint: ARSkeleton.JointName = shootingHand == .right ? ARSkeleton.JointName(rawValue: JointNames.rightUpperArm)! : ARSkeleton.JointName(rawValue: JointNames.leftUpperArm)!
 
         guard
             let wristTransform = joints[wristJoint],
             let elbowTransform = joints[elbowJoint],
             let shoulderTransform = joints[shoulderJoint],
-            let hipTransform = joints[.root]
+            let hipTransform = joints[ARSkeleton.JointName(rawValue: JointNames.root)!]
         else { return }
 
         let wristY = wristTransform.columns.3.y
