@@ -259,7 +259,7 @@ struct SessionView: View {
             shotDetector.update(joints: joints)
 
             // Update shoulder height for form scoring
-            if let shoulderTransform = joints[.rightArm] {
+            if let shoulderTransform = joints[ARSkeleton.JointName(rawValue: JointNames.rightUpperArm)!] {
                 shoulderHeight = shoulderTransform.columns.3.y
             }
         }

@@ -112,8 +112,8 @@ class ExerciseDetector: ObservableObject {
     // Alternating knee rises above hip
     private func detectRunning(joints: JointTransforms) {
         guard
-            let leftKneeTransform = joints[.leftLeg],
-            let rightKneeTransform = joints[.rightLeg],
+            let leftKneeTransform = joints[ARSkeleton.JointName(rawValue: JointNames.leftKnee)!],
+            let rightKneeTransform = joints[ARSkeleton.JointName(rawValue: JointNames.rightKnee)!],
             let hipTransform = joints[ARSkeleton.JointName(rawValue: JointNames.root)!]
         else { return }
 
